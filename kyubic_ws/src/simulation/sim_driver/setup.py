@@ -12,6 +12,7 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
         (os.path.join("share", package_name, "launch"), glob("launch/*launch.py")),
+        (os.path.join("share", package_name, "config"), glob("config/*.yaml")),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -23,6 +24,8 @@ setup(
         "console_scripts": [
             "sim_driver = sim_driver.sim_driver:main",
             "depth_yaw_test = sim_driver.depth_yaw_test:main",
+            "mission_test = sim_driver.mission_test:main",
+            "depth_odometry_2025_07 = sim_driver.depth_odometry_2025_07:main",
         ],
     },
 )

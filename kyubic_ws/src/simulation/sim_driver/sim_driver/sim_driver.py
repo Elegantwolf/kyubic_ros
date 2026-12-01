@@ -51,11 +51,13 @@ class SimDriver(Node):
         self.water_density = self.declare_parameter("water_density", 1000.0).value
         self.atmosphere_pressure = self.declare_parameter("atmosphere_pressure", 101325.0).value
         self.heartbeat_rate = self.declare_parameter("heartbeat_rate", 5.0).value
+        # controller:=2025_07 reroutes depth to the 2025-07 depth odometry node (see sim_bringup.launch.py)
+        depth_topic = self.declare_parameter("depth_topic", "/driver/sensors_esp32_driver/depth").value
 
         sensor_qos = QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST)
 
         self.pub_imu = self.create_publisher(IMU, "/driver/imu_driver/imu", sensor_qos)
-        self.pub_depth = self.create_publisher(Depth, "/driver/sensors_esp32_driver/depth", sensor_qos)
+        self.pub_depth = self.create_publisher(Depth, depth_topic, sensor_qos)
         self.pub_dvl = self.create_publisher(DVL, "/driver/dvl_driver/dvl", sensor_qos)
         self.pub_hb = self.create_publisher(Bool, "/driver/actuator_rp2040_driver/heartbeat", 10)
         self.pub_thr = self.create_publisher(Float32MultiArray, "/sim/thrusters", 10)

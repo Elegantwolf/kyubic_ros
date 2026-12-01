@@ -34,25 +34,30 @@ ActuatorRP2040::ActuatorRP2040(const rclcpp::NodeOptions & options)
   max_thrust = this->declare_parameter("max_thrust", 80.0f);
   max_thrust_per = this->declare_parameter("max_thrust_per", 30.0f);
   timeout_ms = this->declare_parameter("timeout_ms", 0);
+  use_serial = this->declare_parameter("use_serial", true);
 
   // Initialize Heartbeat Timeout
   timeout_ = std::make_shared<timer::Timeout>(this->get_clock()->now(), timeout_ms * 1e6);
 
-  // Initialize Serial Port
-  try {
-    port_ = protolink::serial_protocol::create_port(io_context_, portname, baudrate);
-    RCLCPP_INFO(
-      this->get_logger(), "ActuatorRP2040 open port: %s (%d)", portname.c_str(), baudrate);
-  } catch (const std::exception & e) {
-    RCLCPP_ERROR(this->get_logger(), "Failed to initialize port: %s", e.what());
-    RCLCPP_ERROR(
-      this->get_logger(), "ActuatorRP2040 don't open port %s (%d)", portname.c_str(), baudrate);
-    exit(1);
-  }
+  // Initialize Serial Port (skipped when use_serial=false, e.g. in simulation)
+  if (use_serial) {
+    try {
+      port_ = protolink::serial_protocol::create_port(io_context_, portname, baudrate);
+      RCLCPP_INFO(
+        this->get_logger(), "ActuatorRP2040 open port: %s (%d)", portname.c_str(), baudrate);
+    } catch (const std::exception & e) {
+      RCLCPP_ERROR(this->get_logger(), "Failed to initialize port: %s", e.what());
+      RCLCPP_ERROR(
+        this->get_logger(), "ActuatorRP2040 don't open port %s (%d)", portname.c_str(), baudrate);
+      exit(1);
+    }
 
-  // Initialize Protolink Publisher
-  protolink_publisher_ = std::make_shared<protolink::serial_protocol::Publisher<ProtoActuator>>(
-    port_, this->get_logger());
+    // Initialize Protolink Publisher
+    protolink_publisher_ = std::make_shared<protolink::serial_protocol::Publisher<ProtoActuator>>(
+      port_, this->get_logger());
+  } else {
+    RCLCPP_WARN(this->get_logger(), "use_serial=false: serial port disabled (simulation mode)");
+  }
 
   // Initialize ROS Publishers & Subscribers
   thruster_pub_ = this->create_publisher<driver_msgs::msg::Thruster>("thruster", 10);
@@ -161,7 +166,7 @@ void ActuatorRP2040::wrench_callback(geometry_msgs::msg::WrenchStamped::SharedPt
   ProtoActuator msg = protolink__driver_msgs__Actuator::convert(msg_buffer_);
 
   thruster_pub_->publish(std::move(thruster_msg));
-  protolink_publisher_->send(msg);
+  if (protolink_publisher_) protolink_publisher_->send(msg);
 
   RCLCPP_INFO(
     this->get_logger(), "Thrust Update -> %2.1f %2.1f %2.1f %2.1f %2.1f %2.1f SUM(%f)", thrusts[0],
@@ -173,7 +178,7 @@ void ActuatorRP2040::led_callback(driver_msgs::msg::LED::SharedPtr _msg)
   msg_buffer_.leds = *_msg;
   ProtoActuator msg = protolink__driver_msgs__Actuator::convert(msg_buffer_);
 
-  protolink_publisher_->send(msg);
+  if (protolink_publisher_) protolink_publisher_->send(msg);
 }
 
 void ActuatorRP2040::heartbeat_callback(std_msgs::msg::Bool::SharedPtr _msg)

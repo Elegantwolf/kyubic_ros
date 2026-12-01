@@ -60,6 +60,7 @@ private:
   // Heartbeat settings
   bool heartbeat{false};
   uint64_t timeout_ms;
+  bool use_serial{true};
   std::shared_ptr<timer::Timeout> timeout_;
 
   // Protolink members

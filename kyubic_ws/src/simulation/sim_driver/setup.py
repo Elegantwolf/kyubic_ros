@@ -26,6 +26,7 @@ setup(
             "depth_yaw_test = sim_driver.depth_yaw_test:main",
             "mission_test = sim_driver.mission_test:main",
             "depth_odometry_2025_07 = sim_driver.depth_odometry_2025_07:main",
+            "mission_replay = sim_driver.mission_replay:main",
         ],
     },
 )

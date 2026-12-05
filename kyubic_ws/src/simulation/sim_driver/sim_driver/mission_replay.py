@@ -1,0 +1,110 @@
+"""Replay the target sequence of a recorded field mission in the simulator (time-indexed).
+
+Input: JSON written by kyubic_oceansim/tools/extract_mission_targets.py (target change points of a
+2025-07 field bag). After a pre-roll holding the first target, the node publishes WrenchPlan
+messages to the ZOH every plan period with the target that was active at the same time in the
+field mission. The switch times are those of the field run (the field mission switched on waypoint
+arrival); the simulator does not re-decide them, so the two runs can be compared sample by sample.
+
+Writes phases.json with the wall-clock start of the replay (t = 0 of the field mission).
+"""
+
+import argparse
+import json
+import os
+import time
+
+import rclpy
+from rclpy.node import Node
+
+from lifecycle_msgs.msg import Transition
+from lifecycle_msgs.srv import ChangeState
+from localization_msgs.msg import Odometry as LocOdom
+from planner_msgs.msg import WrenchPlan
+
+ZOH = "/planner/wrench_planner/zoh_wrench_planner_component"
+
+
+class Replay(Node):
+    def __init__(self):
+        super().__init__("mission_replay")
+        self.pub = self.create_publisher(WrenchPlan, "/planner/wrench_planner/zoh_wrench_plan", 1)
+        self.odom = None
+        self.create_subscription(LocOdom, "/localization/odom", lambda m: setattr(self, "odom", m), 10)
+        self.cli = self.create_client(ChangeState, ZOH + "/change_state")
+
+    def lifecycle(self, tid):
+        if not self.cli.wait_for_service(timeout_sec=10.0):
+            raise RuntimeError("ZOH lifecycle service not available")
+        fut = self.cli.call_async(ChangeState.Request(transition=Transition(id=tid)))
+        rclpy.spin_until_future_complete(self, fut, timeout_sec=5.0)
+
+    def send(self, tgt):
+        _, x, y, z, roll, yaw = tgt
+        m = WrenchPlan()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.z_mode = WrenchPlan.Z_MODE_DEPTH
+        m.has_master = m.has_slave = False
+        m.targets.x, m.targets.y, m.targets.z = x, y, z
+        m.targets.roll, m.targets.yaw = roll, yaw
+        self.pub.publish(m)
+
+    def hold(self, until, period, target_at):
+        nxt = time.time()
+        while time.time() < until:
+            if time.time() >= nxt:
+                nxt += period
+                self.send(target_at(time.time()))
+            rclpy.spin_once(self, timeout_sec=0.01)
+
+    def run(self, mission, period, preroll):
+        t0 = time.time()
+        while self.odom is None:
+            rclpy.spin_once(self, timeout_sec=0.1)
+            if time.time() - t0 > 60:
+                raise RuntimeError("no /localization/odom")
+        self.lifecycle(Transition.TRANSITION_CONFIGURE)
+        self.lifecycle(Transition.TRANSITION_ACTIVATE)
+        tg = mission["targets"]
+        self.get_logger().info(f"pre-roll {preroll:.0f} s on the first target {tg[0][1:]}")
+        self.hold(time.time() + preroll, period, lambda now: tg[0])
+        start = time.time()
+        idx = [0]
+
+        def target_at(now):
+            t = now - start
+            while idx[0] + 1 < len(tg) and tg[idx[0] + 1][0] <= t:
+                idx[0] += 1
+                self.get_logger().info(f"t={t:7.1f} target {tg[idx[0]][1:]}")
+            return tg[idx[0]]
+
+        self.get_logger().info(f"replay of {mission['source']} ({mission['t_end_s']:.0f} s) started")
+        self.hold(start + mission["t_end_s"], period, target_at)
+        return {"source": mission["source"], "plan_period_s": period, "preroll_s": preroll,
+                "replay_unix_start": start, "t_end_s": mission["t_end_s"]}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--targets", required=True, help="JSON from tools/extract_mission_targets.py")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--plan-period", type=float, default=None, help="default: the field mission's")
+    ap.add_argument("--preroll", type=float, default=30.0)
+    args, _ = ap.parse_known_args()
+    with open(args.targets) as f:
+        mission = json.load(f)
+    period = args.plan_period or mission["plan_period_s"]
+    rclpy.init()
+    n = Replay()
+    try:
+        log = n.run(mission, period, args.preroll)
+        os.makedirs(args.out, exist_ok=True)
+        with open(os.path.join(args.out, "phases.json"), "w") as f:
+            json.dump(log, f, indent=1)
+    finally:
+        n.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

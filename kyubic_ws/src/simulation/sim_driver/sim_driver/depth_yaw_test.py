@@ -24,6 +24,8 @@ from lifecycle_msgs.srv import ChangeState
 from localization_msgs.msg import Odometry as LocOdom
 from nav_msgs.msg import Odometry as NavOdom
 from planner_msgs.msg import WrenchPlan
+
+from sim_driver import scenario_window
 from driver_msgs.msg import Thruster
 
 ZOH = "/planner/wrench_planner/zoh_wrench_planner_component"
@@ -53,6 +55,18 @@ class Test(Node):
         self.create_subscription(Thruster, "/driver/actuator_rp2040_driver/thruster", lambda m: setattr(self, "thr", m), 10)
         self.cli = self.create_client(ChangeState, ZOH + "/change_state")
 
+    def now(self):
+        """Node clock [s]: wall time, or /clock with use_sim_time:=true."""
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def wait_clock(self, timeout=60.0):
+        """With use_sim_time the clock reads 0 until the first /clock message."""
+        t0 = time.monotonic()
+        while self.get_clock().now().nanoseconds == 0:
+            rclpy.spin_once(self, timeout_sec=0.1)
+            if time.monotonic() - t0 > timeout:
+                raise RuntimeError("no /clock (use_sim_time is true but the simulator publishes no clock)")
+
     def lifecycle(self, tid):
         if not self.cli.wait_for_service(timeout_sec=10.0):
             raise RuntimeError("ZOH lifecycle service not available")
@@ -63,8 +77,9 @@ class Test(Node):
         return ok
 
     def wait_for_data(self, timeout=60.0):
-        t0 = time.time()
-        while time.time() - t0 < timeout:
+        self.wait_clock()
+        t0 = self.now()
+        while self.now() - t0 < timeout:
             rclpy.spin_once(self, timeout_sec=0.1)
             if self.odom is not None and self.gt is not None:
                 return True
@@ -84,12 +99,12 @@ class Test(Node):
                     "gt_x", "gt_y", "gt_depth", "gt_yaw",
                     "fx", "fy", "fz", "tx", "tz",
                     "thr1", "thr2", "thr3", "thr4", "thr5", "thr6"])
-        t_start = time.time()
+        t_start = self.now()
         t_end_total = sum(p["dur"] for p in self.phases)
         next_pub = 0.0
         rows = []
         while True:
-            t = time.time() - t_start
+            t = self.now() - t_start
             if t >= t_end_total:
                 break
             acc = 0.0
@@ -160,9 +175,11 @@ def main():
     ]
     rclpy.init()
     node = Test(phases, args.out)
+    scenario_window.track(node, node.pub_plan)
     try:
         node.run()
     finally:
+        scenario_window.write(node, args.out, 0.1)
         node.destroy_node()
         rclpy.shutdown()
 

@@ -12,6 +12,7 @@
 
 #include <array>
 #include <chrono>
+#include <functional>
 
 /**
  * @namespace pid_controller
@@ -19,6 +20,15 @@
  */
 namespace pid_controller
 {
+
+/**
+ * @brief Time source of the PID dt, in seconds
+ * @details Default: std::chrono::high_resolution_clock (unchanged behaviour). A ROS node can pass its
+ *          node clock so that dt follows ROS time, i.e. /clock when use_sim_time is true (simulation).
+ */
+using TimeSource = std::function<double()>;
+void set_time_source(TimeSource source);
+double now_seconds();
 
 /**
  * @struct PositionPIDParameter
@@ -49,8 +59,7 @@ private:
 
   bool first_run = true;
 
-  std::chrono::high_resolution_clock::time_point pre_time =
-    std::chrono::high_resolution_clock::now();
+  double pre_time = now_seconds();  /// [s], see set_time_source()
 
 public:
   /**
@@ -122,8 +131,7 @@ private:
 
   bool first_run = true;
 
-  std::chrono::high_resolution_clock::time_point pre_time =
-    std::chrono::high_resolution_clock::now();
+  double pre_time = now_seconds();  /// [s], see set_time_source()
 
 public:
   /**

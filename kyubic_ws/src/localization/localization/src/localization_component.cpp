@@ -79,8 +79,8 @@ Localization::Localization(const rclcpp::NodeOptions & options) : Node("localiza
   client_imu_ = create_client<std_srvs::srv::Trigger>("imu/reset", qos, client_cb_group_);
   client_dvl_ = create_client<std_srvs::srv::Trigger>("dvl/reset", qos, client_cb_group_);
 
-  // Create wall timer
-  timer_ = create_wall_timer(100ms, std::bind(&Localization::publisher, this));
+  // Timer on the node clock (ROS time; /clock when use_sim_time is true)
+  timer_ = rclcpp::create_timer(this, this->get_clock(), 100ms, std::bind(&Localization::publisher, this));
 }
 
 void Localization::depth_callback(const localization_msgs::msg::Odometry::UniquePtr msg)

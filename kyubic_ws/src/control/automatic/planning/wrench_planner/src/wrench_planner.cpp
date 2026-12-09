@@ -18,6 +18,9 @@ WrenchPlanner::WrenchPlanner(const rclcpp::NodeOptions & options) : Node("wrench
   std::string pid_gain_yaml = this->declare_parameter("pid_gain_yaml", "");
   std::string yaml_path = p_pid_controller_path + "/" + pid_gain_yaml;
 
+  // PID dt follows the node clock (ROS time; /clock when use_sim_time is true)
+  pid_controller::set_time_source([clock = this->get_clock()]() { return clock->now().seconds(); });
+
   try {
     p_pid_ctrl_ = std::make_shared<controller::P_PIDController>(yaml_path);
   } catch (const std::exception & e) {

@@ -4,6 +4,9 @@ Same nodes as on the robot (localization, ZOH + wrench_planner, actuator allocat
 with the serial drivers replaced by sim_driver and the actuator's serial port disabled.
 The Isaac Sim side is started separately (kyubic_oceansim.py on the host).
 
+use_sim_time:=true   every node follows /clock published by the simulator (kyubic_oceansim.py
+                     --clock sim), so results do not depend on the simulator keeping real time.
+
 controller:=current   the team code as it is now (default)
 controller:=2025_07   controller configuration of the 2025-07 Iwakuni field trials, for comparison
                       with those bags: depth odometry = 16-sample SMA on position
@@ -14,7 +17,7 @@ controller:=2025_07   controller configuration of the 2025-07 Iwakuni field tria
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.actions import ComposableNodeContainer, Node, SetParameter
 from launch_ros.descriptions import ComposableNode
 from launch_ros.substitutions import FindPackageShare
 
@@ -115,5 +118,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("log_level", default_value="warn"),
         DeclareLaunchArgument("controller", default_value="current", description="current | 2025_07"),
+        DeclareLaunchArgument("use_sim_time", default_value="false", description="follow /clock"),
+        SetParameter(name="use_sim_time", value=LaunchConfiguration("use_sim_time")),
         OpaqueFunction(function=stack),
     ])

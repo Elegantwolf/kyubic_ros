@@ -17,6 +17,7 @@
   <depend>geometry_msgs</depend>
   <depend>planner_msgs</depend>
   <depend>p_pid_controller</depend>
+  <depend>pid_controller</depend>
   <depend>p_pid_controller_msgs</depend>
   <depend>localization_msgs</depend>
   <depend>pluginlib</depend>

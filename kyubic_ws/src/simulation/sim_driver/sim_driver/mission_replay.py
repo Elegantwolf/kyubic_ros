@@ -22,6 +22,8 @@ from lifecycle_msgs.srv import ChangeState
 from localization_msgs.msg import Odometry as LocOdom
 from planner_msgs.msg import WrenchPlan
 
+from sim_driver import scenario_window
+
 ZOH = "/planner/wrench_planner/zoh_wrench_planner_component"
 
 
@@ -32,6 +34,18 @@ class Replay(Node):
         self.odom = None
         self.create_subscription(LocOdom, "/localization/odom", lambda m: setattr(self, "odom", m), 10)
         self.cli = self.create_client(ChangeState, ZOH + "/change_state")
+
+    def now(self):
+        """Node clock [s]: wall time, or /clock with use_sim_time:=true."""
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def wait_clock(self, timeout=60.0):
+        """With use_sim_time the clock reads 0 until the first /clock message."""
+        t0 = time.monotonic()
+        while self.get_clock().now().nanoseconds == 0:
+            rclpy.spin_once(self, timeout_sec=0.1)
+            if time.monotonic() - t0 > timeout:
+                raise RuntimeError("no /clock (use_sim_time is true but the simulator publishes no clock)")
 
     def lifecycle(self, tid):
         if not self.cli.wait_for_service(timeout_sec=10.0):
@@ -50,25 +64,26 @@ class Replay(Node):
         self.pub.publish(m)
 
     def hold(self, until, period, target_at):
-        nxt = time.time()
-        while time.time() < until:
-            if time.time() >= nxt:
+        nxt = self.now()
+        while self.now() < until:
+            if self.now() >= nxt:
                 nxt += period
-                self.send(target_at(time.time()))
+                self.send(target_at(self.now()))
             rclpy.spin_once(self, timeout_sec=0.01)
 
     def run(self, mission, period, preroll):
-        t0 = time.time()
+        self.wait_clock()
+        t0 = self.now()
         while self.odom is None:
             rclpy.spin_once(self, timeout_sec=0.1)
-            if time.time() - t0 > 60:
+            if self.now() - t0 > 60:
                 raise RuntimeError("no /localization/odom")
         self.lifecycle(Transition.TRANSITION_CONFIGURE)
         self.lifecycle(Transition.TRANSITION_ACTIVATE)
         tg = mission["targets"]
         self.get_logger().info(f"pre-roll {preroll:.0f} s on the first target {tg[0][1:]}")
-        self.hold(time.time() + preroll, period, lambda now: tg[0])
-        start = time.time()
+        self.hold(self.now() + preroll, period, lambda now: tg[0])
+        start = self.now()
         idx = [0]
 
         def target_at(now):
@@ -96,12 +111,14 @@ def main():
     period = args.plan_period or mission["plan_period_s"]
     rclpy.init()
     n = Replay()
+    scenario_window.track(n, n.pub)
     try:
         log = n.run(mission, period, args.preroll)
         os.makedirs(args.out, exist_ok=True)
         with open(os.path.join(args.out, "phases.json"), "w") as f:
             json.dump(log, f, indent=1)
     finally:
+        scenario_window.write(n, args.out, period)
         n.destroy_node()
         rclpy.shutdown()
 

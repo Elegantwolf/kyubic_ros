@@ -11,9 +11,28 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <utility>
 
 namespace pid_controller
 {
+
+namespace
+{
+TimeSource & time_source()
+{
+  static TimeSource source = []() {
+    return std::chrono::duration<double>(
+             std::chrono::high_resolution_clock::now().time_since_epoch())
+      .count();
+  };
+  return source;
+}
+}  // namespace
+
+void set_time_source(TimeSource source) { time_source() = std::move(source); }
+
+double now_seconds() { return time_source()(); }
 
 PositionPID::PositionPID(const PositionPIDParameter param)
 : kp(param.kp), ki(param.ki), kd(param.kd), kf(param.kf), offset(param.offset)
@@ -22,8 +41,8 @@ PositionPID::PositionPID(const PositionPIDParameter param)
 
 double PositionPID::update(double current, double target, double last_saturated = 0.0)
 {
-  auto now = std::chrono::high_resolution_clock::now();
-  double dt = std::chrono::duration_cast<std::chrono::microseconds>(now - pre_time).count() * 1e-6;
+  double now = now_seconds();
+  double dt = std::trunc((now - pre_time) * 1e6) * 1e-6;  // whole microseconds, as before
   pre_time = now;
 
   if (first_run) {
@@ -83,8 +102,8 @@ VelocityPID::VelocityPID(const VelocityPIDParameter param)
 
 double VelocityPID::update(double current, double target)
 {
-  auto now = std::chrono::high_resolution_clock::now();
-  dt = std::chrono::duration_cast<std::chrono::microseconds>(now - pre_time).count() * 1e-6;
+  double now = now_seconds();
+  dt = std::trunc((now - pre_time) * 1e6) * 1e-6;  // whole microseconds, as before
   pre_time = now;
 
   if (first_run) {

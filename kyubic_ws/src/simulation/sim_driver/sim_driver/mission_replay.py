@@ -6,6 +6,10 @@ messages to the ZOH every plan period with the target that was active at the sam
 field mission. The switch times are those of the field run (the field mission switched on waypoint
 arrival); the simulator does not re-decide them, so the two runs can be compared sample by sample.
 
+Optional "preroll": {"s": S, "target": [x, y, depth, roll, yaw]} in the mission JSON: hold that
+pose (the field vehicle's pose at t = 0) for S seconds instead of the first target for 30 s. Used for
+missions cut from the middle of a dive.
+
 Writes phases.json with the wall-clock start of the replay (t = 0 of the field mission).
 """
 
@@ -81,8 +85,12 @@ class Replay(Node):
         self.lifecycle(Transition.TRANSITION_CONFIGURE)
         self.lifecycle(Transition.TRANSITION_ACTIVATE)
         tg = mission["targets"]
-        self.get_logger().info(f"pre-roll {preroll:.0f} s on the first target {tg[0][1:]}")
-        self.hold(self.now() + preroll, period, lambda now: tg[0])
+        # A mission cut from the middle of a dive starts where the field vehicle was at t = 0
+        # (mission["preroll"]["target"] = [x, y, depth, roll, yaw]), not at its first target.
+        pre = mission.get("preroll", {})
+        first = [0.0, *pre["target"]] if "target" in pre else tg[0]
+        self.get_logger().info(f"pre-roll {preroll:.0f} s on {first[1:]}")
+        self.hold(self.now() + preroll, period, lambda now: first)
         start = self.now()
         idx = [0]
 
@@ -104,16 +112,18 @@ def main():
     ap.add_argument("--targets", required=True, help="JSON from tools/extract_mission_targets.py")
     ap.add_argument("--out", required=True)
     ap.add_argument("--plan-period", type=float, default=None, help="default: the field mission's")
-    ap.add_argument("--preroll", type=float, default=30.0)
+    ap.add_argument("--preroll", type=float, default=None,
+                    help="[s] default: the mission's preroll.s, else 30")
     args, _ = ap.parse_known_args()
     with open(args.targets) as f:
         mission = json.load(f)
     period = args.plan_period or mission["plan_period_s"]
+    preroll = args.preroll or mission.get("preroll", {}).get("s", 30.0)
     rclpy.init()
     n = Replay()
     scenario_window.track(n, n.pub)
     try:
-        log = n.run(mission, period, args.preroll)
+        log = n.run(mission, period, preroll)
         os.makedirs(args.out, exist_ok=True)
         with open(os.path.join(args.out, "phases.json"), "w") as f:
             json.dump(log, f, indent=1)

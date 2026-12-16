@@ -5,7 +5,7 @@ so that localization / planner / controller / actuator run unmodified.
 
 Sim side (published by Isaac Sim, standard msgs only):
   /sim/imu            sensor_msgs/Imu          body FRD, orientation = FRD w.r.t. NED, rad, rad/s, m/s^2 (specific force)
-  /sim/pressure       sensor_msgs/FluidPressure  [Pa] absolute
+  /sim/pressure       sensor_msgs/FluidPressure  [Pa] absolute (non-finite: driver error message)
   /sim/dvl            geometry_msgs/TwistStamped  velocity at DVL, body FRD [m/s]
   /sim/dvl_altitude   sensor_msgs/Range          [m]  (NaN/inf when no bottom lock)
   /sim/thrusters      std_msgs/Float32MultiArray  <- we publish: thr1..thr6 [N]
@@ -101,6 +101,13 @@ class SimDriver(Node):
         self.pub_imu.publish(out)
 
     def cb_pressure(self, m: FluidPressure):
+        if not math.isfinite(m.fluid_pressure):
+            # depth_sensor_error (kyubic_oceansim faults): the driver's error message as recorded in the field
+            # (rosbag2_2025_07_30-01_01_59 from 877.96 s): status ERROR, every other field left at its default
+            out = Depth()
+            out.status.id = Status.ERROR
+            self.pub_depth.publish(out)
+            return
         out = Depth()
         out.header.stamp = self.get_clock().now().to_msg()
         out.header.frame_id = "depth"

@@ -10,7 +10,9 @@ Optional "preroll": {"s": S, "target": [x, y, depth, roll, yaw]} in the mission 
 pose (the field vehicle's pose at t = 0) for S seconds instead of the first target for 30 s. Used for
 missions cut from the middle of a dive.
 
-Writes phases.json with the wall-clock start of the replay (t = 0 of the field mission).
+Writes phases.json with the wall-clock start of the replay (t = 0 of the field mission), and publishes
+that start once on /sim/mission_t0 (std_msgs/Float64 [s, node clock], latched): the simulator times its
+fault schedule (kyubic_oceansim --faults) from it.
 """
 
 import argparse
@@ -20,6 +22,8 @@ import time
 
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Float64
 
 from lifecycle_msgs.msg import Transition
 from lifecycle_msgs.srv import ChangeState
@@ -35,6 +39,9 @@ class Replay(Node):
     def __init__(self):
         super().__init__("mission_replay")
         self.pub = self.create_publisher(WrenchPlan, "/planner/wrench_planner/zoh_wrench_plan", 1)
+        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                             durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.pub_t0 = self.create_publisher(Float64, "/sim/mission_t0", latched)
         self.odom = None
         self.create_subscription(LocOdom, "/localization/odom", lambda m: setattr(self, "odom", m), 10)
         self.cli = self.create_client(ChangeState, ZOH + "/change_state")
@@ -92,6 +99,7 @@ class Replay(Node):
         self.get_logger().info(f"pre-roll {preroll:.0f} s on {first[1:]}")
         self.hold(self.now() + preroll, period, lambda now: first)
         start = self.now()
+        self.pub_t0.publish(Float64(data=start))
         idx = [0]
 
         def target_at(now):

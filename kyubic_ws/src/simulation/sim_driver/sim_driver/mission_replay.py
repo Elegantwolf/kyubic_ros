@@ -10,6 +10,11 @@ Optional "preroll": {"s": S, "target": [x, y, depth, roll, yaw]} in the mission 
 pose (the field vehicle's pose at t = 0) for S seconds instead of the first target for 30 s. Used for
 missions cut from the middle of a dive.
 
+Optional "plan_period_schedule": [[t_s, period_s], ...] in the mission JSON: from mission time t_s on,
+send plans every period_s instead (e.g. the field control chain dropping to ~1 Hz when the depth driver
+failed in dive 0730-1). The schedule goes to phases.json (mission time) and scenario.json (node-clock
+time), so that ksim checks the command gaps against the period in force.
+
 Writes phases.json with the wall-clock start of the replay (t = 0 of the field mission), and publishes
 that start once on /sim/mission_t0 (std_msgs/Float64 [s, node clock], latched): the simulator times its
 fault schedule (kyubic_oceansim --faults) from it.
@@ -75,10 +80,11 @@ class Replay(Node):
         self.pub.publish(m)
 
     def hold(self, until, period, target_at):
+        """Send target_at(now) every period [s] until `until`; period may be a function of now."""
         nxt = self.now()
         while self.now() < until:
             if self.now() >= nxt:
-                nxt += period
+                nxt += period(self.now()) if callable(period) else period
                 self.send(target_at(self.now()))
             rclpy.spin_once(self, timeout_sec=0.01)
 
@@ -109,10 +115,27 @@ class Replay(Node):
                 self.get_logger().info(f"t={t:7.1f} target {tg[idx[0]][1:]}")
             return tg[idx[0]]
 
+        sched = sorted([float(t), float(p)] for t, p in mission.get("plan_period_schedule", []))
+        self.plan_period_schedule = [[start + t, p] for t, p in sched]  # node clock, for scenario.json
+        cur = [period]
+
+        def period_at(now):
+            p = period
+            for ts, ps in sched:
+                if now - start >= ts:
+                    p = ps
+            if p != cur[0]:
+                self.get_logger().info(f"t={now - start:7.1f} plan period {cur[0]} -> {p} s")
+                cur[0] = p
+            return p
+
         self.get_logger().info(f"replay of {mission['source']} ({mission['t_end_s']:.0f} s) started")
-        self.hold(start + mission["t_end_s"], period, target_at)
-        return {"source": mission["source"], "plan_period_s": period, "preroll_s": preroll,
-                "replay_unix_start": start, "t_end_s": mission["t_end_s"]}
+        self.hold(start + mission["t_end_s"], period_at if sched else period, target_at)
+        log = {"source": mission["source"], "plan_period_s": period, "preroll_s": preroll,
+               "replay_unix_start": start, "t_end_s": mission["t_end_s"]}
+        if sched:
+            log["plan_period_schedule"] = sched
+        return log
 
 
 def main():

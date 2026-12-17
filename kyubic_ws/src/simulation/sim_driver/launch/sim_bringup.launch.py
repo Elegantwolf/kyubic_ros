@@ -12,6 +12,11 @@ controller:=2025_07   controller configuration of the 2025-07 Iwakuni field tria
                       with those bags: depth odometry = 16-sample SMA on position
                       (depth_odometry_2025_07 node) and the 2025-07 P-PID gain file (z offset 8.0).
                       Everything else (allocation, P-PID gains, localization fusion) was identical.
+
+thrust_limits:=off    lift the thruster driver's max_thrust / max_thrust_per (default on). The 2025-07
+                      driver (thruster_driver.cpp, kyubic_ros 2d55e58) applied neither: _restrict_thrust
+                      took the thrust array by value, so the limits acted on a copy and the thrusters got
+                      the unlimited commands. The simulator has no thrust saturation of its own.
 """
 
 from launch import LaunchDescription
@@ -69,6 +74,12 @@ def stack(context):
     if controller not in ("current", "2025_07"):
         raise RuntimeError(f"controller must be 'current' or '2025_07', got {controller!r}")
     july = controller == "2025_07"
+    thrust_limits = LaunchConfiguration("thrust_limits").perform(context)
+    if thrust_limits not in ("on", "off"):
+        raise RuntimeError(f"thrust_limits must be 'on' or 'off', got {thrust_limits!r}")
+    actuator_overrides = {"use_serial": False}
+    if thrust_limits == "off":
+        actuator_overrides.update(max_thrust=1.0e6, max_thrust_per=1.0e6)
 
     actuator_config = PathJoinSubstitution(
         [FindPackageShare("actuator_rp2040_driver"), "config", "actuator_rp2040_driver.param.yaml"]
@@ -84,7 +95,7 @@ def stack(context):
                 plugin="driver::actuator_rp2040_driver::ActuatorRP2040",
                 namespace="driver/actuator_rp2040_driver",
                 name="actuator_rp2040_driver",
-                parameters=[actuator_config, {"use_serial": False}],
+                parameters=[actuator_config, actuator_overrides],
             )
         ],
         output="screen",
@@ -119,6 +130,8 @@ def generate_launch_description():
         DeclareLaunchArgument("log_level", default_value="warn"),
         DeclareLaunchArgument("controller", default_value="current", description="current | 2025_07"),
         DeclareLaunchArgument("use_sim_time", default_value="false", description="follow /clock"),
+        DeclareLaunchArgument("thrust_limits", default_value="on",
+                              description="on | off (off: no max_thrust / max_thrust_per, as the 2025-07 driver)"),
         SetParameter(name="use_sim_time", value=LaunchConfiguration("use_sim_time")),
         OpaqueFunction(function=stack),
     ])
